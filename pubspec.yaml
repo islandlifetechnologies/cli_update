@@ -6,9 +6,6 @@ version: 1.0.0
 environment:
   sdk: ^3.13.0
 
-executables:
-  run_builder: run_builder
-
 dependencies:
   args: ^2.7.0
   clock: ^1.1.2

@@ -34,9 +34,15 @@ runners:
   - changelog:
       runner: changelog
       default: true
+      exit-only: true
   - pubspec_lock:
       runner: pubspec-lock
       default: true
+      exit-only: true
+  - publish:
+      runner: publish
+      default: true
+      exit-only: true
   - clean:
       runner: clean-build
       default: true
