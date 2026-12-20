@@ -22,12 +22,13 @@ dependencies:
   json_class: ^4.0.1
   path: ^1.9.1
   pub_semver: ^2.2.1
-  pub_updater: any
+  pub_updater: ^0.6.0
   shelf: ^1.4.3
   shelf_web_socket: ^3.0.0
   template_expressions: ^4.4.1
   web_socket_channel: ^3.0.3
   yaon: ^2.0.3
+
 dev_dependencies:
   build: ^5.0.0
   build_runner: ^2.17.1

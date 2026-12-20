@@ -78,4 +78,26 @@ class const VersionTester() {
     final latestPreRelease = preReleases.last;
     return currentVersion.trim() != latestPreRelease.toString();
   }
+
+  /// Returns the highest non-pre-release version string from
+  /// [publishedVersions], or `null` if no valid stable versions exist.
+  String? latestStableVersion(List<String> publishedVersions) {
+    Version? bestVersion;
+    String? bestRaw;
+    for (final raw in publishedVersions) {
+      final trimmed = raw.trim();
+      final Version parsed;
+      try {
+        parsed = Version.parse(trimmed);
+      } on FormatException {
+        continue;
+      }
+      if (parsed.isPreRelease) continue;
+      if (bestVersion == null || _compareVersions(parsed, bestVersion) > 0) {
+        bestVersion = parsed;
+        bestRaw = trimmed;
+      }
+    }
+    return bestRaw;
+  }
 }

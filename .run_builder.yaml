@@ -23,6 +23,11 @@ runners:
   - test:
       runner: test
       default: true
+  - any_dependency:
+      runner: pubspec-dependency-any
+      default: true
+      on-error:
+        - any_dependency_fix
   - license:
       runner: license
       default: true
@@ -50,3 +55,7 @@ runners:
       hotkey: f
       values:
         command: dart run ilt_lints:fix
+  - any_dependency_fix:
+      runner: pubspec-dependency-any-fix
+      default: true
+      hotkey: f

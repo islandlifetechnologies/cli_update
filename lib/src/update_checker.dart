@@ -102,39 +102,23 @@ class const UpdateChecker({
   static const pubPackagesPath = '/api/packages/';
   static const updateAvailableKey = 'update_available';
 
-  Future<UpdateCheckResult> check() async {
-    if (publishTo?.trim() == 'none') {
-      return UpdateCheckResult(
-        currentVersion: currentVersion,
-        packageName: packageName,
-        updateAvailable: false,
-      );
-    }
-
-    final currentTime = (now ?? clock.now)().toUtc();
-    final cacheFile = _resolveCacheFile();
-
-    if (cacheFile != null && cacheFile.existsSync()) {
-      final cached = _readCache(cacheFile);
-      if (cached != null &&
-          cached.lastCheck != null &&
-          cached.checkedVersion == currentVersion &&
-          cached.updateAvailable != null &&
-          currentTime.difference(cached.lastCheck!) < frequency) {
-        return UpdateCheckResult(
-          currentVersion: currentVersion,
-          packageName: packageName,
-          updateAvailable: cached.updateAvailable!,
-        );
-      }
-    }
-
+  /// Fetches published version strings for [packageName] from [baseUrl]
+  /// (defaulting to [defaultBaseUrl]), authenticating with a Bearer token from
+  /// `environment[pubTokenName]` when present.
+  static Future<List<String>> fetchVersions({
+    String? baseUrl,
+    Map<String, String>? environment,
+    http.Client? httpClient,
+    required String packageName,
+    String pubTokenName = defaultPubTokenName,
+    Duration timeout = const Duration(seconds: 5),
+  }) async {
     final env = environment ?? Platform.environment;
     final token = env[pubTokenName]?.trim();
     http.Client? ownedClient;
     final http.Client client;
     if (httpClient != null) {
-      client = httpClient!;
+      client = httpClient;
     } else if (token != null && token.isNotEmpty) {
       ownedClient = _TokenHttpClient(token: token);
       client = ownedClient;
@@ -143,68 +127,23 @@ class const UpdateChecker({
       client = ownedClient;
     }
 
-    final baseUrl = _resolveBaseUrl(publishTo) ?? defaultBaseUrl;
-    final uri = Uri.parse('$baseUrl$pubPackagesPath$packageName');
+    final resolvedBaseUrl = _resolveBaseUrl(baseUrl) ?? defaultBaseUrl;
+    final uri = Uri.parse('$resolvedBaseUrl$pubPackagesPath$packageName');
 
     try {
-      final response = await client
-          .get(uri)
-          .timeout(const Duration(seconds: 5));
+      final response = await client.get(uri).timeout(timeout);
       if (response.statusCode != HttpStatus.ok) {
-        return UpdateCheckResult(
-          currentVersion: currentVersion,
-          packageName: packageName,
-          updateAvailable: false,
-        );
+        return const [];
       }
-
-      final publishedVersions = _extractVersions(response.body);
-      final updateAvailable = versionTester.isUpdateAvailable(
-        currentVersion: currentVersion,
-        publishedVersions: publishedVersions,
-      );
-
-      if (cacheFile != null) {
-        _writeCache(
-          cacheFile: cacheFile,
-          lastCheck: currentTime,
-          updateAvailable: updateAvailable,
-        );
-      }
-
-      return UpdateCheckResult(
-        currentVersion: currentVersion,
-        packageName: packageName,
-        updateAvailable: updateAvailable,
-      );
+      return _extractVersions(response.body);
     } catch (_) {
-      return UpdateCheckResult(
-        currentVersion: currentVersion,
-        packageName: packageName,
-        updateAvailable: false,
-      );
+      return const [];
     } finally {
       ownedClient?.close();
     }
   }
 
-  /// Formats the console instructions printed on exit when an update exists.
-  String formatUpdateMessage(UpdateCheckResult result) {
-    return 'An update for ${result.packageName} is available.\n'
-        'To update, run:\n'
-        '  dart pub global activate ${result.packageName}';
-  }
-
-  String? _defaultProfileDir() {
-    final env = environment ?? Platform.environment;
-    final home = Platform.isWindows ? env['USERPROFILE'] : env['HOME'];
-    if (home != null && home.isNotEmpty) {
-      return home;
-    }
-    return env['HOME'] ?? env['USERPROFILE'];
-  }
-
-  List<String> _extractVersions(String body) {
+  static List<String> _extractVersions(String body) {
     final decoded = jsonDecode(body);
     if (decoded is! Map<String, dynamic> || decoded.isEmpty) {
       return const [];
@@ -236,6 +175,116 @@ class const UpdateChecker({
     return results;
   }
 
+  static String? _resolveBaseUrl(String? rawPublishTo) {
+    final trimmed = rawPublishTo?.trim();
+    if (trimmed == null || trimmed.isEmpty || trimmed == 'none') {
+      return null;
+    }
+    final uri = Uri.tryParse(trimmed);
+    if (uri == null || !uri.hasScheme || uri.host.isEmpty) {
+      return null;
+    }
+    return trimmed.endsWith('/')
+        ? trimmed.substring(0, trimmed.length - 1)
+        : trimmed;
+  }
+
+  Future<UpdateCheckResult> check() async {
+    if (publishTo?.trim() == 'none') {
+      return UpdateCheckResult(
+        currentVersion: currentVersion,
+        packageName: packageName,
+        updateAvailable: false,
+      );
+    }
+
+    final currentTime = (now ?? clock.now)().toUtc();
+    final cacheFile = _resolveCacheFile();
+
+    if (cacheFile != null && cacheFile.existsSync()) {
+      final cached = _readCache(cacheFile);
+      if (cached != null &&
+          cached.lastCheck != null &&
+          cached.checkedVersion == currentVersion &&
+          cached.updateAvailable != null &&
+          currentTime.difference(cached.lastCheck!) < frequency) {
+        return UpdateCheckResult(
+          currentVersion: currentVersion,
+          packageName: packageName,
+          updateAvailable: cached.updateAvailable!,
+        );
+      }
+    }
+
+    try {
+      final publishedVersions = await fetchVersions(
+        baseUrl: publishTo,
+        environment: environment,
+        httpClient: httpClient,
+        packageName: packageName,
+        pubTokenName: pubTokenName,
+      );
+      if (publishedVersions.isEmpty) {
+        return UpdateCheckResult(
+          currentVersion: currentVersion,
+          packageName: packageName,
+          updateAvailable: false,
+        );
+      }
+
+      final updateAvailable = versionTester.isUpdateAvailable(
+        currentVersion: currentVersion,
+        publishedVersions: publishedVersions,
+      );
+
+      if (cacheFile != null) {
+        _writeCache(
+          cacheFile: cacheFile,
+          lastCheck: currentTime,
+          updateAvailable: updateAvailable,
+        );
+      }
+
+      return UpdateCheckResult(
+        currentVersion: currentVersion,
+        packageName: packageName,
+        updateAvailable: updateAvailable,
+      );
+    } catch (_) {
+      return UpdateCheckResult(
+        currentVersion: currentVersion,
+        packageName: packageName,
+        updateAvailable: false,
+      );
+    }
+  }
+
+  /// Fetches published version strings for this checker's [packageName] using
+  /// its configured [publishTo] URL and [pubTokenName].
+  Future<List<String>> fetchPublishedVersions() => fetchVersions(
+    baseUrl: publishTo,
+    environment: environment,
+    httpClient: httpClient,
+    packageName: packageName,
+    pubTokenName: pubTokenName,
+  );
+
+  /// Formats the console instructions printed on exit when an update exists.
+  String formatUpdateMessage(UpdateCheckResult result) {
+    return 'An update for ${result.packageName} is available.\n'
+        'To update, run:\n'
+        '  dart pub global activate ${result.packageName}';
+  }
+
+  String? _defaultProfileDir() {
+    final env = environment ?? Platform.environment;
+    final home = Platform.isWindows ? env['USERPROFILE'] : env['HOME'];
+    if (home != null && home.isNotEmpty) {
+      return home;
+    }
+    return env['HOME'] ?? env['USERPROFILE'];
+  }
+
   _CachedUpdateCheck? _readCache(File cacheFile) {
     try {
       final parsed = yaon.tryParse(cacheFile.readAsStringSync());
@@ -257,20 +306,6 @@ class const UpdateChecker({
     } catch (_) {
       return null;
     }
-  }
-
-  String? _resolveBaseUrl(String? rawPublishTo) {
-    final trimmed = rawPublishTo?.trim();
-    if (trimmed == null || trimmed.isEmpty || trimmed == 'none') {
-      return null;
-    }
-    final uri = Uri.tryParse(trimmed);
-    if (uri == null || !uri.hasScheme || uri.host.isEmpty) {
-      return null;
-    }
-    return trimmed.endsWith('/')
-        ? trimmed.substring(0, trimmed.length - 1)
-        : trimmed;
   }
 
   File? _resolveCacheFile() {

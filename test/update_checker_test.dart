@@ -325,5 +325,36 @@ void main() {
       final msg = checker.formatUpdateMessage(result);
       expect(msg, contains('dart pub global activate run_builder'));
     });
+
+    test('fetchVersions supports custom baseUrl and token env name', () async {
+      Uri? requestedUri;
+      final client = MockClient((request) async {
+        requestedUri = request.url;
+        return http.Response(
+          jsonEncode({
+            'versions': [
+              {'version': '1.0.0'},
+              {'version': '1.2.0-dev.1'},
+              {'version': '1.1.0'},
+            ],
+          }),
+          HttpStatus.ok,
+        );
+      });
+
+      final versions = await UpdateChecker.fetchVersions(
+        baseUrl: 'https://pub.custom.dev/',
+        environment: const {'CUSTOM_TOKEN': 'secret'},
+        httpClient: client,
+        packageName: 'my_pkg',
+        pubTokenName: 'CUSTOM_TOKEN',
+      );
+
+      expect(
+        requestedUri.toString(),
+        'https://pub.custom.dev/api/packages/my_pkg',
+      );
+      expect(versions, const ['1.0.0', '1.2.0-dev.1', '1.1.0']);
+    });
   });
 }

@@ -225,5 +225,21 @@ void main() {
         isTrue,
       );
     });
+    test('latestStableVersion returns highest non-pre-release version', () {
+      expect(
+        tester.latestStableVersion(const [
+          '1.0.0',
+          '2.0.0-dev.1',
+          '1.3.0',
+          '1.2.5',
+          'invalid',
+        ]),
+        '1.3.0',
+      );
+      expect(
+        tester.latestStableVersion(const ['1.0.0-dev.1', '2.0.0-alpha']),
+        isNull,
+      );
+    });
   });
 }
